@@ -1,4 +1,4 @@
-import {escapeHtml} from './intro';
+import {escapeHtml} from './intro.ts';
 export const defaultFooter={eyebrow:'A LITTLE ABOUT ME',body:'I create visual identities\nand packaging with',highlight:'clarity & character.',name:'Yanjie',role:'VISUAL & GRAPHIC DESIGNER',services:'BRAND IDENTITY · PACKAGING DESIGN',backToTop:'Back to top'};
 export type Footer=typeof defaultFooter;
 export function validateFooter(value:any):Footer{

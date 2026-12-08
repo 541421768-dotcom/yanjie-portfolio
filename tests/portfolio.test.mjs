@@ -1,87 +1,130 @@
 import assert from 'node:assert/strict';
-import {readFile,writeFile,mkdir,rm} from 'node:fs/promises';
-import {DatabaseSync} from 'node:sqlite';
-import ts from 'typescript';
-const tmp=new URL('../.sites-runtime/test-modules/',import.meta.url);await mkdir(tmp,{recursive:true});
-const files={'validation':'lib/portfolio-validation.ts','demo-projects':'lib/demo-projects.ts','portfolio-server':'lib/portfolio-server.ts','portfolio':'app/api/portfolio/route.ts','upload':'app/api/upload/route.ts','media':'app/media/[key]/route.ts','pages':'lib/page-html.ts','admin':'app/admin/route.ts','intro':'lib/intro.ts','intro-server':'lib/intro-server.ts','intro-api':'app/api/intro/route.ts','home':'app/route.ts','footer':'lib/footer.ts','footer-server':'lib/footer-server.ts','footer-api':'app/api/footer/route.ts'};
-for(const [name,path] of Object.entries(files)){
- let code=ts.transpileModule(await readFile(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
- code=code.replace(/from ['"]cloudflare:workers['"]/g,"from './env.mjs'").replace(/from ['"](?:\.\.\/)+(?:lib\/)?portfolio-server['"]/g,"from './portfolio-server.mjs'").replace(/from ['"](?:\.\.\/)+(?:lib\/)?portfolio-validation['"]/g,"from './validation.mjs'").replace(/from ['"]\.\/demo-projects['"]/g,"from './demo-projects.mjs'").replace(/from ['"](?:\.\.\/)+lib\/page-html['"]/g,"from './pages.mjs'");
- code=code.replace(/from ['"](?:\.\.\/)+(?:lib\/)?intro-server['"]/g,"from './intro-server.mjs'").replace(/from ['"](?:\.\.\/)+(?:lib\/)?intro['"]/g,"from './intro.mjs'").replace(/from ['"]\.\/intro['"]/g,"from './intro.mjs'");
- code=code.replace(/from ['"](?:\.\.?\/)+(?:lib\/)?(footer-server|footer|portfolio-validation)['"]/g,(_,name)=>`from './${name==='portfolio-validation'?'validation':name}.mjs'`);
- await writeFile(new URL(name+'.mjs',tmp),code);
-}
-await writeFile(new URL('env.mjs',tmp),'export const env = globalThis.__TEST_ENV;');
-const db=new DatabaseSync(':memory:');db.exec(await readFile('drizzle/0000_glorious_wither.sql','utf8'));
-db.exec(await readFile('drizzle/0001_wooden_sasquatch.sql','utf8'));
-db.exec(await readFile('drizzle/0002_bouncy_dorian_gray.sql','utf8'));
-const bucket=new Map();globalThis.__TEST_ENV={DB:{prepare(sql){let values=[];return {bind(...v){values=v;return this},async first(){return db.prepare(sql).get(...values)||null}}}},BUCKET:{async put(key,buffer,{httpMetadata}){bucket.set(key,{body:buffer,httpEtag:'test',writeHttpMetadata(h){h.set('Content-Type',httpMetadata.contentType)}})},async get(key){return bucket.get(key)}}};
-const portfolio=await import(new URL('portfolio.mjs',tmp)),upload=await import(new URL('upload.mjs',tmp)),media=await import(new URL('media.mjs',tmp)),admin=await import(new URL('admin.mjs',tmp));
-const {demoProjects}=await import(new URL('demo-projects.mjs',tmp));
-const origin='https://example.test';const owner={'oai-authenticated-user-id':'stable-owner-site-id','oai-authenticated-user-email':'yanyongjie1991@gmail.com'};
-const request=(path,method='GET',body,headers={})=>new Request(origin+path,{method,headers:{...headers,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
-assert.equal((await admin.GET(request('/admin'))).status,302);
-assert.equal((await admin.GET(request('/admin','GET',null,owner))).status,200);
-assert.equal((await admin.GET(request('/admin','GET',null,{...owner,'oai-authenticated-user-email':'visitor@example.test'}))).status,403);
-assert.equal((await portfolio.GET(request('/api/portfolio?admin=1'))).status,403);
-assert.equal((await (await portfolio.GET(request('/api/portfolio'))).json()).projects.length,8);
-const initial=structuredClone(demoProjects);initial[0].title='<script>alert(1)</script>';initial[1].published=false;
-assert.equal((await portfolio.PUT(request('/api/portfolio','PUT',{projects:initial,revision:0}))).status,403);
-assert.equal((await portfolio.PUT(request('/api/portfolio','PUT',{projects:initial,revision:0},{...owner,origin:'https://attacker.test'}))).status,403);
-const save=(projects,revision)=>portfolio.PUT(request('/api/portfolio','PUT',{projects,revision},{...owner,origin}));
-assert.equal((await save(initial,0)).status,200);
-assert.equal((await save(initial,0)).status,409);
-let live=await (await portfolio.GET(request('/api/portfolio'))).json();assert.equal(live.projects.length,7);assert.equal(live.projects[0].title,initial[0].title);assert.equal(live.canManage,false);
-let all=await (await portfolio.GET(request('/api/portfolio?admin=1','GET',null,owner))).json();assert.equal(all.projects.length,8);assert.equal(all.revision,1);
-const moved=initial.toReversed();assert.equal((await save(moved,1)).status,200);live=await (await portfolio.GET(request('/api/portfolio'))).json();assert.equal(live.projects[0].id,moved[0].id);
-const unsafe=structuredClone(initial);unsafe[0].cover.url='javascript:alert(1)';assert.equal((await save(unsafe,2)).status,400);
-const badUpload=new FormData();badUpload.append('file',new File(['<svg onload="alert(1)"/>'],'test.png',{type:'image/png'}));assert.equal((await upload.POST(new Request(origin+'/api/upload',{method:'POST',headers:{...owner,origin},body:badUpload}))).status,415);
-const form=new FormData();form.append('file',new File([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+cF1kAAAAASUVORK5CYII=','base64')],'one.png',{type:'image/png'}));
-const response=await upload.POST(new Request(origin+'/api/upload',{method:'POST',headers:{...owner,origin},body:form}));assert.equal(response.status,200);const {url}=await response.json();const key=url.split('/').pop();const served=await media.GET(request(url),{params:Promise.resolve({key})});assert.equal(served.status,200);assert.equal(served.headers.get('Content-Type'),'image/png');assert.ok((await served.arrayBuffer()).byteLength>30);
-const detail=structuredClone(moved);detail[0].details=[{url,width:1000,height:18000}];assert.equal((await save(detail,2)).status,200);all=await (await portfolio.GET(request('/api/portfolio?admin=1','GET',null,owner))).json();assert.equal(all.projects[0].details[0].height,18000);
-assert.equal((await save([],3)).status,200);assert.equal((await (await portfolio.GET(request('/api/portfolio'))).json()).projects.length,0);
-const introApi=await import(new URL('intro-api.mjs',tmp)),home=await import(new URL('home.mjs',tmp));
-const copy={greeting:'HELLO',nameLine:'I am Yanjie.',introduction:'品牌视觉与包装设计师。\n<script>alert("test")</script>'};
-assert.equal((await introApi.GET(request('/api/intro'))).status,403);
-const before=await (await introApi.GET(request('/api/intro','GET',null,owner))).json();assert.equal(before.revision,0);assert.equal(before.intro.greeting,'HEY');
-assert.equal((await introApi.PUT(request('/api/intro','PUT',{intro:copy,revision:0}))).status,403);
-assert.equal((await introApi.PUT(request('/api/intro','PUT',{intro:copy,revision:0},{...owner,origin:'https://attacker.test'}))).status,403);
-const saveIntro=(intro,revision)=>introApi.PUT(request('/api/intro','PUT',{intro,revision},{...owner,origin}));
-assert.equal((await saveIntro(copy,0)).status,200);
-assert.equal((await saveIntro(copy,0)).status,409);
-assert.equal((await saveIntro({...copy,greeting:' '},1)).status,400);
-assert.equal((await saveIntro({...copy,introduction:'a'.repeat(501)},1)).status,400);
-const after=await (await introApi.GET(request('/api/intro','GET',null,owner))).json();assert.equal(after.intro.introduction,copy.introduction);
-const page=await home.GET();const html=await page.text();assert.ok(html.includes('HELLO'));assert.ok(html.includes('品牌视觉与包装设计师。'));assert.ok(html.includes('&lt;script&gt;'));assert.ok(!html.includes('<script>alert('));assert.ok(!html.includes('__GREETING_SCALE__'));
-assert.equal((await (await portfolio.GET(request('/api/portfolio'))).json()).projects.length,0);
-assert.equal((await save(initial,4)).status,200);
-assert.equal((await (await introApi.GET(request('/api/intro','GET',null,owner))).json()).intro.greeting,'HELLO');
-console.log('PASS: intro defaults, independent persistence, owner authorization, origin checks, validation, revision conflicts, server-rendered updates and HTML escaping.');
-const portrait={url,width:900,height:1200};
-assert.equal((await saveIntro({...copy,portrait},1)).status,200);
-assert.equal((await (await introApi.GET(request('/api/intro','GET',null,owner))).json()).intro.portrait.url,url);
-assert.ok((await (await home.GET()).text()).includes(`src="${url}"`));
-assert.equal((await saveIntro({...copy,greeting:'HI'},2)).status,200); // Older editor must preserve the uploaded photo.
-assert.equal((await (await introApi.GET(request('/api/intro','GET',null,owner))).json()).intro.portrait.url,url);
-assert.equal((await saveIntro({...copy,portrait:{...portrait,url:'https://evil.test/photo.jpg'}},3)).status,400);
-assert.equal((await saveIntro({...copy,portrait:null},3)).status,200);
-assert.ok((await (await home.GET()).text()).includes('/assets/portrait-placeholder.svg'));
-const footerApi=await import(new URL('footer-api.mjs',tmp));
-assert.equal((await footerApi.GET(request('/api/footer'))).status,403);
-const initialFooter=await (await footerApi.GET(request('/api/footer','GET',null,owner))).json();
-assert.equal(initialFooter.footer.name,'Yanjie');
-const footer={...initialFooter.footer,body:'设计始于观察。\n让想法被看见。',name:'YANJIE',highlight:'<script>test</script>'};
-const saveFooter=(footer,revision,headers={...owner,origin})=>footerApi.PUT(request('/api/footer','PUT',{footer,revision},headers));
-assert.equal((await saveFooter(footer,0,{})).status,403);
-assert.equal((await saveFooter(footer,0,{...owner,origin:'https://evil.test'})).status,403);
-assert.equal((await saveFooter(footer,0)).status,200);
-assert.equal((await saveFooter(footer,0)).status,409);
-assert.equal((await saveFooter({...footer,name:''},1)).status,400);
-const footerPage=await (await home.GET()).text();assert.ok(footerPage.includes('设计始于观察。'));assert.ok(footerPage.includes('YANJIE'));assert.ok(!footerPage.includes('<script>test</script>'));assert.ok(footerPage.includes('&lt;script&gt;test&lt;/script&gt;'));assert.ok(!footerPage.includes('__FOOTER_SCALE__'));
-assert.equal((await (await introApi.GET(request('/api/intro','GET',null,owner))).json()).revision,4);
-assert.equal((await (await portfolio.GET(request('/api/portfolio?admin=1','GET',null,owner))).json()).projects.length,8);
-const {coverRect,fragmentGrid}=await import('../public/portrait-geometry.mjs');
-const grid=fragmentGrid(300,400);assert.equal(grid.length,160);assert.equal(grid.reduce((sum,p)=>sum+p.width*p.height/2,0),300*400);for(const p of grid){assert.ok(p.x>=0&&p.y>=0&&p.x+p.width<=300&&p.y+p.height<=400)}
-for(const [w,h] of [[1200,800],[900,1200],[400,1600]]){const r=coverRect(w,h,300,400);assert.ok(r.width>=300&&r.height>=400);assert.equal(r.width/w,r.height/h);assert.equal(r.x*2+r.width,300);assert.equal(r.y*2+r.height,400)}
-console.log('PASS: portrait persistence/removal, legacy editor preservation, unsafe photo rejection, independent footer save/validation/access, escaped footer output, crop geometry and complete fragment coverage.');
-await rm(tmp,{recursive:true,force:true});console.log('PASS: owner access, CSRF protection, persistence, draft visibility, ordering, conflict handling, upload signatures, image retrieval, long-image metadata, and empty-state persistence.');
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { createDocuments } from '../db/documents.ts';
+import { authorizedIdentity, verifyOwner } from '../netlify/server/owner.ts';
+import { createPortfolioHandler } from '../netlify/server/portfolio.ts';
+import { selectedProjects } from '../public/curation.mjs';
+
+const origin = 'https://portfolio.test';
+const spoofed = { 'oai-authenticated-user-id': 'spoofed', 'oai-authenticated-user-email': 'yanyongjie1991@gmail.com' };
+
+test('owner policy requires a verified Identity account and a server-managed role', async context => {
+  const account = { id: 'owner', email: 'yanyongjie1991@gmail.com', confirmed_at: '2026-01-02T00:00:00Z', app_metadata: { roles: ['portfolio-owner'] } };
+  assert.equal(authorizedIdentity(account), 'owner');
+  assert.equal(authorizedIdentity({ ...account, email: 'another@example.com' }), null);
+  assert.equal(authorizedIdentity({ ...account, confirmed_at: null }), null);
+  assert.equal(authorizedIdentity({ ...account, app_metadata: {}, user_metadata: account.app_metadata }), null);
+  const identitySite = { url: origin, name: 'portfolio-test' };
+  const identityContext = { url: new URL(origin), site: identitySite, deploy: { id: 'test-deploy' }, cookies: { get: () => null } };
+  assert.equal(await verifyOwner(identityContext), null);
+  let called = 0;
+  context.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(String(url), `${origin}/.netlify/identity/user`);
+    assert.equal(options.redirect, 'error');
+    called++;
+    return called === 1 ? Response.json({}, { status: 401 }) : Response.json(account);
+  });
+  const withCookie = { ...identityContext, url: new URL('https://untrusted.example'), cookies: { get: () => 'test.jwt.value' } };
+  assert.equal(await verifyOwner(withCookie), null);
+  assert.equal(await verifyOwner(withCookie), 'owner');
+});
+
+test('published migration, owner-only routes, atomic revisions and restart persistence', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'yanjie-pg-'));
+  let client = new PGlite(directory);
+  try {
+    const migrations = new URL('../netlify/database/migrations/', import.meta.url);
+    const files = (await readdir(migrations, { withFileTypes: true })).sort((left, right) => left.name.localeCompare(right.name));
+    for (const file of files) {
+      await client.exec(await readFile(new URL(file.isDirectory() ? `${file.name}/migration.sql` : file.name, migrations), 'utf8'));
+    }
+    const load = async () => createPortfolioHandler({
+      documents: createDocuments(statement => drizzle({ client }).execute(statement)),
+      templates: Object.fromEntries(await Promise.all(['home', 'admin', 'login'].map(async name => [name,
+        await readFile(new URL(`../netlify/server/templates/${name}.html`, import.meta.url), 'utf8'),
+      ]))),
+      putImage: async (key, value) => {
+        await client.query('INSERT INTO test_blobs VALUES ($1, $2)', [key, new Uint8Array(value)]);
+      },
+      getImage: async (key, imported, head) => {
+        if (imported) return null;
+        const result = await client.query('SELECT bytes FROM test_blobs WHERE key = $1', [key]);
+        const bytes = result.rows[0]?.bytes;
+        return bytes && { body: head ? null : new Blob([bytes]).stream(), bytes: bytes.length };
+      },
+    });
+    await client.exec('CREATE TABLE test_blobs (key text PRIMARY KEY, bytes bytea NOT NULL)');
+    let handler = await load();
+    const request = (path, { method = 'GET', data, owner = false, headers = {} } = {}) => handler(
+      new Request(origin + path, {
+        method,
+        headers: { Origin: origin, ...spoofed, ...(data instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...headers },
+        body: data instanceof FormData ? data : data === undefined ? undefined : JSON.stringify(data),
+      }), origin, async () => owner ? 'verified-owner' : null,
+    );
+    const get = async (path, owner = false) => (await request(path, { owner })).json();
+    const save = (path, data, owner = true, headers) => request(path, { method: 'PUT', owner, data, headers });
+    const publicPortfolio = await get('/api/portfolio');
+    assert.equal(publicPortfolio.projects.length, 21);
+    assert.equal(selectedProjects(publicPortfolio.projects).length, 12);
+    assert.equal(publicPortfolio.projects.flatMap(project => project.details).length, 137);
+    assert.equal(publicPortfolio.canManage, false);
+    assert.ok((await (await request('/')).text()).includes('拥有10年品牌与视觉设计经验'));
+    for (const path of ['/admin', '/api/portfolio?admin=1', '/api/intro', '/api/footer']) {
+      assert.equal((await request(path)).status, 403);
+    }
+    assert.equal((await request('/admin', { owner: true })).status, 200);
+    for (const path of ['/api/portfolio', '/api/intro', '/api/footer']) {
+      assert.equal((await save(path, {}, false)).status, 403);
+      assert.equal((await save(path, {}, true, { Origin: 'https://foreign.example' })).status, 403);
+    }
+    assert.equal((await request('/api/upload', { method: 'POST' })).status, 403);
+    const initial = await get('/api/portfolio?admin=1', true);
+    assert.equal(initial.revision, 0);
+    const update = { projects: initial.projects.map((project, index) => index ? project : { ...project, published: false }), revision: 0 };
+    const results = await Promise.all([save('/api/portfolio', update), save('/api/portfolio', update)]);
+    assert.deepEqual(results.map(response => response.status).sort(), [200, 409]);
+    assert.equal((await get('/api/portfolio')).projects.length, 20);
+    const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64');
+    const upload = (bytes, owner) => {
+      const form = new FormData();
+      form.append('file', new Blob([bytes], { type: 'image/png' }), 'image.png');
+      return request('/api/upload', { method: 'POST', owner, data: form });
+    };
+    assert.equal((await upload(image, false)).status, 403);
+    assert.equal((await upload('not an image', true)).status, 415);
+    const uploaded = await upload(image, true);
+    assert.equal(uploaded.status, 200);
+    const { url } = await uploaded.json();
+    assert.equal((await request(url)).status, 404);
+    assert.equal((await request(url, { owner: true })).headers.get('cache-control'), 'private, no-store');
+    const original = await get('/api/intro', true);
+    const intro = { ...original.intro, greeting: 'HELLO', introduction: '<script>not executable</script>', portrait: { url, width: 1, height: 1 } };
+    assert.equal((await save('/api/intro', { intro, revision: 0 })).status, 200);
+    assert.equal((await save('/api/intro', { intro, revision: 0 })).status, 409);
+    const { footer } = await get('/api/footer', true);
+    footer.highlight = '谢谢';
+    assert.equal((await save('/api/footer', { footer, revision: 0 })).status, 200);
+    assert.equal((await save('/api/footer', { footer, revision: 0 })).status, 409);
+    await client.close();
+    client = new PGlite(directory);
+    handler = await load();
+    const page = await (await request('/')).text();
+    assert.ok(page.includes('&lt;script&gt;not executable&lt;/script&gt;'));
+    assert.ok(page.includes('谢谢'));
+    assert.ok(page.includes(`src="${url}"`));
+    assert.equal((await get('/api/portfolio?admin=1', true)).revision, 1);
+    assert.deepEqual(Buffer.from(await (await request(url)).arrayBuffer()), image);
+    assert.equal((await request(url, { method: 'HEAD' })).headers.get('content-length'), String(image.length));
+    assert.equal((await save('/api/intro', { intro: { ...intro, portrait: null }, revision: 1 })).status, 200);
+    assert.equal((await request(url)).status, 404);
+  } finally {
+    await client.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

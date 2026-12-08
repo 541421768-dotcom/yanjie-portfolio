@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>作品管理 — Yanjie</title><link rel="stylesheet" href="/admin.css?v=7"></head><body>
-<header class="admin-nav"><a class="brand" href="/">yanjie<sup>®</sup></a><span>作品管理</span><a href="/" target="_blank" rel="noopener">查看网站 ↗</a></header>
+<header class="admin-nav"><a class="brand" href="/">yanjie<sup>®</sup></a><span>作品管理</span><a href="/" target="_blank" rel="noopener">查看网站 ↗</a><button type="button" id="admin-signout">退出登录</button></header>
 <main><div class="page-heading"><div><div class="eyebrow">YOUR WORK, YOUR WAY.</div><h1>让作品持续生长。</h1><p>更新封面、整理长图，让每个项目都完整呈现。</p></div><button id="new-project" class="primary" disabled>＋ 新增作品</button></div>
 
 <section class="intro-editor" aria-labelledby="intro-editor-title">
@@ -19,4 +19,4 @@
 <div class="section-label"><h3>01 / 首页封面</h3><span>首页 4:3 居中裁切 · 建议上传 1600 × 1200px</span></div><label class="cover-upload" id="cover-zone" tabindex="0" role="button" aria-label="上传或更换封面"><input type="file" id="cover-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden><div id="cover-preview"><span class="upload-icon">＋</span><strong>点击上传封面</strong></div><span class="upload-hint">点击更换 · JPG / PNG / WebP / GIF · 单张 ≤ 30MB</span></label>
 <div class="section-label"><h3>02 / 项目详情</h3><span id="detail-count">0 / 30 张</span></div><p class="help">支持一张长图，或多张图片无缝衔接。按下方顺序展示，保持原图比例。</p><div id="detail-list"></div><label class="detail-upload" tabindex="0" role="button" aria-label="添加详情图片"><input type="file" id="detail-input" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden>＋ 添加详情图片 <small>可一次选择多张</small></label>
 <div class="publish-row"><label class="checkbox"><input type="checkbox" id="published"><span>在网站展示</span></label><span>关闭后保存为草稿，仅管理页可见</span></div><div class="publish-row"><label class="checkbox"><input type="checkbox" id="featured"><span>首页精选</span></label><span>需同时开启「在网站展示」；替换精选时，请先取消一个现有精选</span></div><div class="save-bar"><span id="edit-state">尚未修改</span><button type="submit" class="primary" id="save-project">保存作品</button></div></form></template>
-<script type="module" src="/admin.js?v=7"></script></body></html>
+<script type="module" src="/admin.js?v=7"></script><script type="module" src="/admin-auth.js"></script></body></html>

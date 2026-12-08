@@ -1,21 +1,18 @@
-import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core';
-export const portfolio = sqliteTable('portfolio', {
- id: integer('id').primaryKey(),
- data: text('data').notNull(),
- revision: integer('revision').notNull().default(0),
- updatedBy: text('updated_by').notNull(),
- updatedAt: text('updated_at').notNull(),
-});
-export const siteIntro = sqliteTable('site_intro', {
- id: integer('id').primaryKey(),
- data: text('data').notNull(),
- revision: integer('revision').notNull().default(0),
- updatedBy: text('updated_by').notNull(),
- updatedAt: text('updated_at').notNull(),
-});
+import { integer, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
+import type { Footer } from '../lib/footer.ts';
+import type { Intro } from '../lib/intro.ts';
+import type { Project } from '../lib/portfolio-validation.ts';
 
-export const siteFooter = sqliteTable('site_footer', {
- id: integer('id').primaryKey(), data: text('data').notNull(),
- revision: integer('revision').notNull().default(0),
- updatedBy: text('updated_by').notNull(), updatedAt: text('updated_at').notNull(),
-});
+function documentColumns<Data>() {
+  return {
+    id: integer('id').primaryKey(),
+    data: jsonb('data').$type<Data>().notNull(),
+    revision: integer('revision').notNull().default(0),
+    updatedBy: text('updated_by').notNull(),
+    updatedAt: text('updated_at'),
+  };
+}
+
+export const portfolio = pgTable('portfolio', documentColumns<Project[]>());
+export const siteIntro = pgTable('site_intro', documentColumns<Intro>());
+export const siteFooter = pgTable('site_footer', documentColumns<Footer>());
