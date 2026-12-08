@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>登录 — Yanjie</title><link rel="stylesheet" href="/admin.css?v=7"></head>
+<body>
+<header class="admin-nav"><a class="brand" href="/">yanjie<sup>®</sup></a><span>作品管理</span><a href="/">返回网站 ↗</a></header>
+<main><section class="intro-editor" aria-labelledby="login-title">
+<div class="intro-editor-heading"><div><span class="eyebrow">PORTFOLIO ADMIN</span><h1 id="login-title">所有者登录</h1></div></div>
+<form id="owner-login" method="post" action="/admin">
+<fieldset id="owner-fields" disabled><div class="intro-short-fields">
+<label id="owner-email-field">电子邮件<input id="owner-email" type="email" autocomplete="username" required></label>
+<label>密码<input id="owner-password" type="password" autocomplete="current-password" required></label>
+</div><div class="intro-actions"><button id="owner-submit" class="primary" type="submit">登录</button><button type="button" id="owner-recover">忘记密码</button></div></fieldset>
+<p id="owner-status" role="status" aria-live="polite">仅限已验证并获得授权的网站所有者。</p>
+</form></section></main>
+<script type="module" src="/admin-auth.js"></script>
+</body></html>

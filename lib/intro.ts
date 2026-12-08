@@ -1,4 +1,4 @@
-import {validPicture,type Picture} from './portfolio-validation';
+import {validPicture,type Picture} from './portfolio-validation.ts';
 export type Intro={greeting:string;nameLine:string;introduction:string;portrait?:Picture|null};
 export const defaultIntro:Intro={greeting:'HEY',nameLine:'I am Yanjie.',introduction:'I am a visual graphic designer, good at brand visual design and packaging design.'};
 export function validateIntro(value:any):Intro{
